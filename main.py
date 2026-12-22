@@ -1,6 +1,7 @@
-
 import os
 import json
+import numpy as np
+import pandas as pd
 import matplotlib.pyplot as plt
 
 from src.data_loader import load_production_data
@@ -23,8 +24,110 @@ REPORT_DIR = os.path.join(
     BASE_DIR, "reports"
 )
 
+CHART_DIR = os.path.join(
+    REPORT_DIR, "charts"
+)
+
 os.makedirs(PROCESSED_DIR, exist_ok=True)
 os.makedirs(REPORT_DIR, exist_ok=True)
+os.makedirs(CHART_DIR, exist_ok=True)
+
+
+def generate_charts(cleaned_df, outliers):
+
+    # Chart 1: Oil production and detected outliers
+    plt.figure(figsize=(12, 5))
+
+    positions = np.arange(len(cleaned_df))
+
+    plt.plot(
+        positions,
+        cleaned_df["Oil_rate"],
+        marker="o",
+        markersize=3,
+        label="Oil production"
+    )
+
+    outlier_indices = outliers["Oil_rate"]["indices"]
+
+    index_positions = {
+        index: position
+        for position, index in enumerate(cleaned_df.index)
+    }
+
+    valid_positions = [
+        index_positions[index]
+        for index in outlier_indices
+        if index in index_positions
+    ]
+
+    if valid_positions:
+        plt.scatter(
+            valid_positions,
+            cleaned_df.loc[
+                [cleaned_df.index[position] for position in valid_positions],
+                "Oil_rate"
+            ],
+            marker="x",
+            s=100,
+            label="Detected outlier"
+        )
+
+    plt.title("Oil Production and Detected Outliers")
+    plt.xlabel("Record position")
+    plt.ylabel("Oil rate")
+    plt.legend()
+    plt.tight_layout()
+
+    plt.savefig(
+        os.path.join(CHART_DIR, "oil_production_outliers.png"),
+        dpi=150
+    )
+    plt.close()
+
+    # Chart 2: Outlier counts by column
+    plt.figure(figsize=(10, 5))
+
+    columns = list(outliers.keys())
+    counts = [
+        outliers[column]["count"]
+        for column in columns
+    ]
+
+    plt.bar(columns, counts)
+    plt.title("Outlier Counts by Production Parameter")
+    plt.xlabel("Parameter")
+    plt.ylabel("Number of outliers")
+    plt.xticks(rotation=30)
+    plt.tight_layout()
+
+    plt.savefig(
+        os.path.join(CHART_DIR, "outlier_counts.png"),
+        dpi=150
+    )
+    plt.close()
+
+    # Chart 3: Missing values after cleaning
+    plt.figure(figsize=(10, 5))
+
+    missing_counts = cleaned_df.isna().sum()
+
+    plt.bar(
+        missing_counts.index,
+        missing_counts.values
+    )
+
+    plt.title("Missing Values After Data Cleaning")
+    plt.xlabel("Production parameter")
+    plt.ylabel("Missing values")
+    plt.xticks(rotation=30)
+    plt.tight_layout()
+
+    plt.savefig(
+        os.path.join(CHART_DIR, "missing_values.png"),
+        dpi=150
+    )
+    plt.close()
 
 
 def main():
@@ -36,16 +139,16 @@ def main():
     raw_df = load_production_data(RAW_FILE)
     print("Raw dataset loaded:", len(raw_df), "records")
 
-    # 2. Clean data
-    cleaned_df = clean_data(raw_df)
-    print("Data cleaning completed:", len(cleaned_df), "records")
+    # 2. Validate original data before cleaning
+    validation = validate_data(raw_df)
 
-    # 3. Validate data
-    validation = validate_data(cleaned_df)
-
-    print("\nVALIDATION RESULTS")
+    print("\\nORIGINAL DATA VALIDATION")
     for issue, count in validation.items():
         print(f"{issue}: {count}")
+
+    # 3. Clean data
+    cleaned_df = clean_data(raw_df)
+    print("\\nData cleaning completed:", len(cleaned_df), "records")
 
     # 4. Detect outliers
     columns = [
@@ -58,7 +161,7 @@ def main():
 
     outliers = detect_outliers(cleaned_df, columns)
 
-    # 5. Generate report
+    # 5. Generate cleaning report
     report = generate_cleaning_report(
         raw_df,
         cleaned_df,
@@ -77,43 +180,42 @@ def main():
     # 7. Export cleaning report
     with open(
         os.path.join(REPORT_DIR, "cleaning_report.json"),
-        "w"
+        "w",
+        encoding="utf-8"
     ) as file:
         json.dump(report, file, indent=4)
 
-    # 8. Export outliers
-    outlier_frames = []
+    # 8. Export exact outlier rows
+    outlier_indices = sorted({
+        index
+        for result in outliers.values()
+        for index in result["indices"]
+    })
 
-    for column, result in outliers.items():
-        values = result["values"]
+    all_outliers = cleaned_df.loc[outlier_indices]
 
-        if values:
-            outlier_frames.append(
-                cleaned_df[
-                    cleaned_df[column].isin(values)
-                ]
-            )
+    all_outliers.to_csv(
+        os.path.join(REPORT_DIR, "detected_outliers.csv"),
+        index=False
+    )
 
-    if outlier_frames:
-        import pandas as pd
+    # 9. Generate charts
+    generate_charts(cleaned_df, outliers)
 
-        all_outliers = pd.concat(
-            outlier_frames
-        ).drop_duplicates()
-
-        all_outliers.to_csv(
-            os.path.join(
-                REPORT_DIR,
-                "detected_outliers.csv"
-            ),
-            index=False
-        )
-
-    print("\nCLEANING REPORT")
+    print("\\nCLEANING REPORT")
     for key, value in report.items():
         print(f"{key}: {value}")
 
-    print("\nAPPLICATION COMPLETED SUCCESSFULLY!")
+    print("\\nOUTLIER SUMMARY")
+    for column, result in outliers.items():
+        print(f"{column}: {result['count']}")
+
+    print("\\nCHARTS GENERATED")
+    print("1. oil_production_outliers.png")
+    print("2. outlier_counts.png")
+    print("3. missing_values.png")
+
+    print("\\nAPPLICATION COMPLETED SUCCESSFULLY!")
 
 
 if __name__ == "__main__":
