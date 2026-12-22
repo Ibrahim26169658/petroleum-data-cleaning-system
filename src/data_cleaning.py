@@ -1,4 +1,3 @@
-
 import pandas as pd
 import numpy as np
 
@@ -57,7 +56,8 @@ def detect_outliers(df, columns):
                 "count": 0,
                 "lower_bound": None,
                 "upper_bound": None,
-                "values": []
+                "values": [],
+                "indices": []
             }
             continue
 
@@ -69,16 +69,19 @@ def detect_outliers(df, columns):
         lower = q1 - 1.5 * iqr
         upper = q3 + 1.5 * iqr
 
-        outliers = data[
-            (data < lower) | (data > upper)
-        ]
+        outlier_mask = (
+            (data < lower) |
+            (data > upper)
+        )
+
+        outliers = data[outlier_mask]
 
         results[column] = {
-            "count": len(outliers),
+            "count": int(len(outliers)),
             "lower_bound": float(lower),
             "upper_bound": float(upper),
-            "values": outliers.tolist()
+            "values": outliers.tolist(),
+            "indices": outliers.index.tolist()
         }
 
     return results
-
